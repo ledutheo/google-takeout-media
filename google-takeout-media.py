@@ -13,9 +13,11 @@ Usage de base :
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import sys
 from collections.abc import Iterable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -73,11 +75,40 @@ def clean_relative_path(rel: Path) -> Path:
     return Path(*cleaned) if cleaned else Path(rel.name)
 
 
+def get_media_year(p: Path) -> int | None:
+    """Extrait année (bon pour Google, prudent pour les autres)."""
+    # Nom du fichier d abord
+    for m in re.finditer(r'\b(19|20)\d{2}\b', p.name):
+        y = int(m.group(0))
+        if 1990 <= y <= 2035:
+            return y
+
+    # Dossiers (sauf préfixes export)
+    parts = list(p.parts)
+    for i, part in enumerate(parts):
+        if i < 2 and any(x in part.lower() for x in ["takeout", "facebook", "export"]):
+            continue
+        for m in re.finditer(r'\b(19|20)\d{2}\b', str(part)):
+            y = int(m.group(0))
+            if 1990 <= y <= 2035:
+                return y
+
+    # mtime
+    try:
+        y = datetime.fromtimestamp(p.stat().st_mtime).year
+        if 1990 <= y <= 2035:
+            return y
+    except Exception:
+        pass
+    return None
+
+
 def extract_media(
     inputs: list[Path],
     output: Path,
     *,
     flatten: bool = False,
+    by_year: bool = False,
     dry_run: bool = False,
     verbose: bool = False,
 ) -> dict[str, Any]:
@@ -103,20 +134,30 @@ def extract_media(
                 print(f"  doublon ignoré: {src}")
             continue
 
+        # === Calcul de la destination (avec support --by-year) ===
+        year = get_media_year(src) if by_year else None
+        if by_year:
+            year_dir = str(year) if year else "date_inconnue"
+        else:
+            year_dir = None
+
         if flatten:
-            target = output / src.name
-            # Gérer collision de nom dans sortie (tailles différentes)
+            # À plat + éventuellement sous YYYY/
+            name = src.name
+            base_dir = output / year_dir if year_dir else output
+            target = base_dir / name
+
+            # Gérer collisions (même nom dans le même year_dir ou racine)
             if target.exists():
                 if target.stat().st_size == src.stat().st_size:
                     skipped_dup += 1
                     seen[key] = target
                     continue
-                # Renommer pour éviter l'écrasement
                 stem = src.stem
                 suffix = src.suffix
                 i = 1
                 while True:
-                    candidate = output / f"{stem}_{i}{suffix}"
+                    candidate = base_dir / f"{stem}_{i}{suffix}"
                     if not candidate.exists():
                         target = candidate
                         break
@@ -128,7 +169,7 @@ def extract_media(
                 if target is None:
                     continue
         else:
-            # Préserver la structure relative (nettoyée)
+            # Structure préservée (nettoyée) + éventuellement YYYY/
             rel = None
             for inp in inputs:
                 try:
@@ -140,7 +181,11 @@ def extract_media(
             if rel is None:
                 rel = Path(src.name)
             rel = clean_relative_path(rel)
-            target = output / rel
+
+            if year_dir:
+                target = output / year_dir / rel
+            else:
+                target = output / rel
 
         target.parent.mkdir(parents=True, exist_ok=True)
 
@@ -186,8 +231,8 @@ def main(argv: list[str] | None = None) -> int:
         epilog="""
 Exemples :
   python3 google-takeout-media.py ~/Downloads/Takeout -o ~/takeout-media
-  python3 google-takeout-media.py Takeout1 Takeout2 --flatten -o ./medias
-  python3 google-takeout-media.py . -n --verbose     # dry-run
+  python3 google-takeout-media.py Takeout1 Takeout2 --by-year -o ./medias
+  python3 google-takeout-media.py . --flatten --by-year -n -v
 """,
     )
     parser.add_argument(
@@ -209,6 +254,14 @@ Exemples :
         help="Copier tous les fichiers à plat (sans sous-dossiers)",
     )
     parser.add_argument(
+        "-y",
+        "--by-year",
+        "--organize-by-year",
+        dest="by_year",
+        action="store_true",
+        help="Trier les médias par année (sous-dossiers 2018/, 2019/, ...)",
+    )
+    parser.add_argument(
         "-n",
         "--dry-run",
         action="store_true",
@@ -226,7 +279,12 @@ Exemples :
     print("=== Extracteur médias Google Takeout ===")
     print(f"Entrées  : {', '.join(str(p) for p in args.inputs)}")
     print(f"Sortie   : {args.output}")
-    print(f"Mode     : {'FLATTEN' if args.flatten else 'structure préservée'}")
+    mode = []
+    if args.flatten:
+        mode.append("FLATTEN")
+    if args.by_year:
+        mode.append("PAR ANNÉE")
+    print(f"Mode     : {' + '.join(mode) if mode else 'structure préservée'}")
     if args.dry_run:
         print("         (DRY-RUN : rien ne sera écrit)")
     print()
@@ -235,6 +293,7 @@ Exemples :
         inputs=args.inputs,
         output=args.output,
         flatten=args.flatten,
+        by_year=args.by_year,
         dry_run=args.dry_run,
         verbose=args.verbose,
     )

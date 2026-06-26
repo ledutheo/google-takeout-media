@@ -43,6 +43,7 @@ chmod +x takeout-media.sh google-takeout-media.py
 ```bash
 python3 google-takeout-media.py /path/Takeout -o sortie
 python3 google-takeout-media.py part1 part2 part3 --flatten -o sortie
+python3 google-takeout-media.py . --by-year -o ~/medias-organises
 python3 google-takeout-media.py . --dry-run
 ```
 
@@ -64,6 +65,18 @@ Les fichiers `.cover` (covers générés par Google pour photos/vidéos animées
 Par défaut : la hiérarchie relative est préservée (ex: `Google Photos/Photos from 2024/...`).
 
 Avec `--flatten` : tous les fichiers dans un seul dossier (les collisions de noms sont gérées en ajoutant `_1`, `_2`...).
+
+Avec `--by-year` (fortement recommandé) : les médias sont placés dans des sous-dossiers par année (`2019/`, `2023/`, ...). 
+L'année est extraite en priorité depuis le nom de fichier (PXL_2024..., "Photos from 2015", etc.) puis depuis la date du fichier.
+
+Exemple avec `--by-year` :
+```
+takeout-media/
+  2023/
+    PXL_20230101_....jpg
+  2024/
+    ...
+```
 
 Les doublons exacts (même nom + même taille) sont ignorés, même s'ils apparaissent dans plusieurs parties de l'export.
 
@@ -95,6 +108,15 @@ Ou avec `--flatten` :
 takeout-media/
   PXL_20230101_123456789.jpg
   ...
+```
+
+Avec `--by-year` (recommandé) :
+```
+takeout-media/
+  2023/
+    PXL_20230101_123456789.jpg
+  2024/
+    ...
 ```
 
 ## Licence
